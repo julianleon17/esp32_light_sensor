@@ -17,11 +17,11 @@ Servo rightServo;
 
 // Time config (Colombia UTC-5)
 const char* ntpServer = "pool.ntp.org";
-const long  gmtOffset_sec = -5 * 3600;
-const int   daylightOffset_sec = 0;
+const long gmtOffset_sec = -5 * 3600;
+const int daylightOffset_sec = 0;
 
-bool estadoAnteriorVentanas = false;
-bool primeraEjecucion = true;
+bool last_windows_status = false;
+bool first_execution = true;
 
 void setup() {
   Serial.begin( 115200 );
@@ -45,11 +45,28 @@ void loop() {
   // Simulation Test
   if ( false ) {
     int nivelLuz = random( 100, 900 );
-    bool estadoVentanas = ( nivelLuz > 500 ); // true = abiertas / false = cerradas
+    bool windows_status = ( nivelLuz > 500 ); // true = abiertas / false = cerradas
 
-    sendToGoogle( nivelLuz, estadoVentanas, true );
+    sendToGoogle( nivelLuz, windows_status, true );
     delay( 5000 );
   }
+
+  int light_read = analogRead( PIN_LDR );
+  int percent_light = map( light_read, 4095, 0, 0, 100 );
+  bool current_day = isDay();
+
+  bool windows_status = ( current_day && percent_light > 50 );
+
+  // If change, move
+  if ( windows_status != last_windows_status || first_execution ) {
+    moveWindows( windows_status );
+    sendToGoogle( percent_light, windows_status, current_day );
+
+    last_windows_status = windows_status;
+    first_execution = false;
+  }
+
+  delay( 2000 );
 }
 
 // -------------------------- Methods
