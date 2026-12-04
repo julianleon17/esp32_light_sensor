@@ -8,7 +8,11 @@ export default defineComponent( {
     const localDate = new Date().toLocaleString( "es-CO", { timeZone: "America/Bogota" } )
     const windows_label = ( data.windows_status ? "ABIERTAS" : "CERRADAS" )
     const day_label = ( data.day_status ? "SÍ" : "NO" )
-    const light_level = data.light_level
+    const light_level = `${data.light_level}%`
+
+    // Servo angles
+    const left_servo_angle = data.left_servo_angle
+    const right_servo_angle = data.right_servo_angle
 
     const result = {
       fecha: localDate,
