@@ -7,9 +7,10 @@
 
 const char* ssid = "Wokwi-GUEST";
 const char* password = "";
-String callback = "https://eof6qtraflpvl75.m.pipedream.net";
 
-// Pines de hardware
+String callback = "http://64.23.131.178:3000";
+
+// Hardware Pines
 const int PIN_LDR = 34;
 const int PIN_SERVO_IZQ = 19;
 const int PIN_SERVO_DER = 18;
@@ -23,6 +24,14 @@ const int daylightOffset_sec = 0;
 
 bool last_windows_status = false;
 bool first_execution = true;
+
+// Log structure to httpWorkerTask
+struct LogPayload {
+  int light_level;
+  bool windows_status;
+  bool day_status;
+};
+QueueHandle_t logQueue; // Here logs are saved
 
 void setup () {
   Serial.begin( 115200 );
@@ -38,11 +47,26 @@ void setup () {
   // Wifi
   connectWifi();
 
-  // Sincronizar hora real
+  // Real time (To get is_day)
   configTime( gmtOffset_sec, daylightOffset_sec, ntpServer );
 
-  Serial.println( "\nSensor activo!" );
-  Serial.println( "\nLas ventanas se abren por encima de los 380 lux y cierran por debajo del mismo valor!" );
+  // Max 5 logs queue
+  logQueue = xQueueCreate( 5, sizeof( LogPayload ) );
+
+  // Enable core 0 (To handle data sending)
+  xTaskCreatePinnedToCore(
+    httpWorkerTask, // Callback
+    "HTTPWorker", // Task name
+    16384, // stack memory (16KB)
+    NULL, // Params
+    1, // Priority
+    NULL, // Handle
+    1 // Core 1
+  );
+
+  Serial.println( "Sensor activo!" );
+  Serial.println( "Después de las 6pm las ventanas no se van a abrir así pase el umbral de luz, solo de día (6am - 6pm)." );
+  Serial.println( "Las ventanas se abren por encima de los 380 lux y cierran por debajo del mismo valor." );
 }
 
 void loop () {
@@ -50,12 +74,17 @@ void loop () {
   int light_read = analogRead( PIN_LDR );
   int percent_light = constrain( map( light_read, 4095, 32, 0, 100 ), 0, 100 );
   bool is_day = isDay();
-  bool windows_status = ( is_day && percent_light > 72 ); // min 380 lux
+
+  // For test or working at night set first validation (is_day <-> true)
+  bool windows_status = ( true && percent_light > 72 ); // min 380 lux
 
   // If change, move
   if ( windows_status != last_windows_status || first_execution ) {
     moveWindows( windows_status );
-    // sendToGoogle( percent_light, windows_status, is_day );
+
+    // Enqueue data to send
+    LogPayload payload = { percent_light, windows_status, is_day };
+    xQueueSend( logQueue, &payload, 0 );
 
     last_windows_status = windows_status;
     first_execution = false;
@@ -86,18 +115,25 @@ void connectWifi () {
 // Send data
 void sendToGoogle( int light_level, bool windows_status, bool day_status ) {
   if ( WiFi.status() == WL_CONNECTED ) {
-    WiFiClientSecure client;
-    client.setInsecure();
+    // http
+    WiFiClient client;
+
+    // https
+    // WiFiClientSecure client;
+    // client.setInsecure();
 
     HTTPClient http;
+    http.setTimeout( 15000 );
     http.setFollowRedirects( HTTPC_STRICT_FOLLOW_REDIRECTS );
 
     if ( http.begin( client, callback ) ) {
-      // Serial.println( "Enviando datos a Google..." );
+      Serial.println( "Enviando datos a Google..." );
       http.addHeader( "Content-Type", "application/json" );
+      http.addHeader( "client", "esp32-wokwi" );
 
       // Build data
       JsonDocument doc;
+      doc[ "client" ] = "esp32-wokwi";
       doc[ "light_level" ] = light_level;
       doc[ "windows_status" ] = windows_status;
       doc[ "day_status" ] = day_status;
@@ -115,6 +151,7 @@ void sendToGoogle( int light_level, bool windows_status, bool day_status ) {
         // Serial.println( "Respuesta del servidor: " + response );
       } else {
         Serial.println( "Error en el envío. Código: " + String( httpCode ) );
+        Serial.println( http.errorToString( httpCode ) );
       }
 
       http.end();
@@ -151,6 +188,17 @@ void moveWindows ( bool open ) {
       leftServo.write( 90 + pos );
       rightServo.write( 90 - pos );
       delay( moveSpeed );
+    }
+  }
+}
+
+// Async task in core 0: Send data via HTTPS
+void httpWorkerTask ( void* parameter ) {
+  LogPayload item;
+
+  for ( ;; ) {
+    if ( xQueueReceive( logQueue, &item, portMAX_DELAY ) == pdTRUE ) {
+      sendToGoogle( item.light_level, item.windows_status, item.day_status );
     }
   }
 }

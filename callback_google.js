@@ -1,7 +1,6 @@
 // GET
 function doGet( event ) {
-  registerLog( "GET", event )
-  return( createResponse( { status: "ok", mensaje: "GET recibido correctamente" } ) )
+  return( createResponse( { status: "ok", mensaje: "Working!" } ) )
 }
 
 // POST
@@ -12,31 +11,31 @@ function doPost ( event ) {
 
 function registerLog ( method, event ) {
   const hoja = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet()
-  const date = new Date()
-  const log = {}
+  const data = ( event && event.postData ? JSON.parse( event.postData.contents ) : {} )
 
-  // Get params - GET
-  const params = event && event.parameter ? JSON.stringify( event.parameter ) : "{}"
+  const client = ( data.client.trim().toLowerCase() === "esp32-wokwi" ? "ESP32 - Wokwi" : "Desconocido" )
+  const localDate = new Date().toLocaleString( "es-CO", { timeZone: "America/Bogota", } )
+  const windows_label = data.windows_status ? "ABIERTAS" : "CERRADAS"
+  const day_label = data.day_status ? "SÍ" : "NO"
+  const light_level = `${data.light_level}%`
 
-  // Get content - POST
-  const body = event && event.postData ? event.postData.contents : "Sin contenido"
-  const windows_label = ( body.windows_status ? "ABIERTAS" : "CERRADAS" )
-  const day_label = ( body.day_status ? "SÍ" : "NO" )
-  const light_level = body.light_level
-
-  // log.params = params
-  log.method = method
-  log.fecha = date
-  // log.cliente = client
-  log.es_dia = day_label
-  log.nivel_luz = light_level
-  log.estado_ventanas = windows_label
+  const log = {
+    fecha: localDate,
+    metodo: method,
+    cliente: client,
+    es_dia: day_label,
+    nivel_luz: light_level,
+    estado_ventanas: windows_label,
+    // angulo_servo_inzquierdo: data.angulo_servo_inzquierdo,
+    // angulo_servo_derecho: data.angulo_servo_derecho,
+  }
 
   // Apps Script console
-  console.log( log )
+  console.log( "Data:", log )
 
   // Google Sheets
-  hoja.appendRow( [ date, method, params, body ] )
+  const sheet_values = Object.values( log )
+  hoja.appendRow( sheet_values )
 }
 
 function createResponse ( datos ) {
